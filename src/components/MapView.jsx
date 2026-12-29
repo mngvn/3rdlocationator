@@ -2,19 +2,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Circle, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, ZoomControl, useMap } from "react-leaflet";
 import L from "leaflet";
+import { REGION } from "../data/region";
 import { VENUE_TYPES } from "../data/venueTypes";
 import { RADAR_MAX_NATIVE_ZOOM } from "../utils/weather.js";
 import { pinIconHtml } from "./VenueIcon";
 
-const USA = [39.5, -98.35];
 const METERS_PER_MILE = 1609.34;
 const MOVE_DEBOUNCE_MS = 400;
 
 // Leaflet redraws a marker whenever its icon object changes, so reuse them.
 const iconCache = new Map();
 
-function venueIcon({ type, custom }, { isFavorite, isOnRoute, isSelected }) {
-  const key = [type, custom, isFavorite, isOnRoute, isSelected].join("|");
+function venueIcon({ type, custom }, { isFavorite, isOnRoute, isSelected, stop }) {
+  const key = [type, custom, isFavorite, isOnRoute, isSelected, stop].join("|");
   if (!iconCache.has(key)) {
     const head = isSelected ? 38 : isFavorite ? 34 : 28;
     const height = head + 12;
@@ -24,7 +24,7 @@ function venueIcon({ type, custom }, { isFavorite, isOnRoute, isSelected }) {
       html:
         `<div class="pin-head" style="background:${VENUE_TYPES[type]?.color || "#666"};width:${head}px;height:${head}px">` +
         `<span class="pin-icon">${pinIconHtml(type)}</span></div>` +
-        (custom ? `<div class="custom-badge">★</div>` : ""),
+        (stop ? `<div class="pin-badge stop">${stop}</div>` : custom ? `<div class="pin-badge">★</div>` : ""),
       iconSize: [head, height],
       iconAnchor: [head / 2, height],
     }));
@@ -50,7 +50,11 @@ function MapEvents({ onMove, onClick }) {
 
   useEffect(() => {
     let timer;
+    let moving = false;
+    function started() { moving = true; }
+    function ended() { moving = false; reportSoon(); }
     function report() {
+      if (moving) return; // halfway through a flight; the end reports too
       const b = map.getBounds();
       callbacks.current.onMove({
         zoom: map.getZoom(),
@@ -64,7 +68,8 @@ function MapEvents({ onMove, onClick }) {
     function click(e) {
       callbacks.current.onClick({ lat: e.latlng.lat, lon: e.latlng.lng });
     }
-    map.on("moveend", reportSoon);
+    map.on("movestart", started);
+    map.on("moveend", ended);
     map.on("click", click);
     // Leaflet does not fire moveend for the starting view, and a returning
     // visitor starts on their saved location.
@@ -76,20 +81,26 @@ function MapEvents({ onMove, onClick }) {
     return () => {
       clearTimeout(timer);
       observer.disconnect();
-      map.off("moveend", reportSoon);
+      map.off("movestart", started);
+      map.off("moveend", ended);
       map.off("click", click);
     };
   }, [map]);
   return null;
 }
 
-// `target` is a new object per request, so asking for the same place again works.
+// `target` is { lat, lon, zoom }, or { points } to fit them all in view. It is a
+// new object per request, so asking for the same place again works.
 function FlyTo({ target }) {
   const map = useMap();
   useEffect(() => {
     if (!target) return;
     map.invalidateSize({ pan: false }); // the detail panel may have just resized the map
-    map.flyTo([target.lat, target.lon], target.zoom, { duration: 0.8 });
+    if (target.points) {
+      map.flyToBounds(target.points.map((p) => [p.lat, p.lon]), { padding: [60, 60], maxZoom: 16, duration: 0.8 });
+    } else {
+      map.flyTo([target.lat, target.lon], target.zoom, { duration: 0.8 });
+    }
   }, [map, target]);
   return null;
 }
@@ -151,7 +162,7 @@ function ClickPrompt({ location, onAdd, onRoute, onDismiss }) {
 }
 
 export default function MapView({
-  venues, favoriteIds, glowIds, selected, detailRef, onSelect,
+  venues, favoriteIds, glowIds, stopNumbers, selected, detailRef, onSelect,
   home, walkingRadius, target, radarUrl,
   activeRoute, savedRoutes, highlightedRouteId,
   clicked, onMove, onClick, onAddHere, onRouteHere, onDismissClick,
@@ -162,6 +173,7 @@ export default function MapView({
         isFavorite: favoriteIds.has(v.id),
         isOnRoute: glowIds.has(v.id),
         isSelected: v.id === selected?.id,
+        stop: stopNumbers.get(v.id),
       };
       return (
         <Marker
@@ -170,16 +182,16 @@ export default function MapView({
           icon={venueIcon(v, state)}
           title={v.name}
           alt={v.name}
-          zIndexOffset={(state.isFavorite ? 1000 : 0) + (state.isOnRoute ? 500 : 0) + (state.isSelected ? 2000 : 0)}
+          zIndexOffset={(state.isFavorite ? 1000 : 0) + (state.isOnRoute ? 500 : 0) + (state.stop ? 1500 : 0) + (state.isSelected ? 2000 : 0)}
           eventHandlers={{ click: () => onSelect(v) }}
         />
       );
     }),
-    [venues, favoriteIds, glowIds, selected?.id, onSelect]
+    [venues, favoriteIds, glowIds, stopNumbers, selected?.id, onSelect]
   );
 
   return (
-    <MapContainer center={home ? [home.lat, home.lon] : USA} zoom={home ? 14 : 4} maxZoom={19} className="map" zoomControl={false}>
+    <MapContainer center={home ? [home.lat, home.lon] : REGION.center} zoom={home ? 14 : REGION.zoom} maxZoom={19} className="map" zoomControl={false}>
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -223,8 +235,10 @@ export default function MapView({
         />
       ))}
       {activeRoute && (
+        <Polyline positions={activeRoute.geometry.coordinates.map(toLatLng)} pathOptions={{ color: "#e8a020", weight: 5, opacity: 0.9 }} />
+      )}
+      {activeRoute && !activeRoute.stops && (
         <>
-          <Polyline positions={activeRoute.geometry.coordinates.map(toLatLng)} pathOptions={{ color: "#e8a020", weight: 5, opacity: 0.9 }} />
           <Marker position={[activeRoute.origin.lat, activeRoute.origin.lon]} icon={pointIcon} title="Start" alt="Start" />
           <Marker position={[activeRoute.destination.lat, activeRoute.destination.lon]} icon={pointIcon} title="Destination" alt="Destination" />
         </>

@@ -30,8 +30,9 @@ export const WEATHER_CODES = {
 
 export async function fetchWeather({ lat, lon }) {
   const params = new URLSearchParams({
-    latitude: String(lat),
-    longitude: String(lon),
+    // Rounded to about 1 km: weather doesn't need to know someone's address.
+    latitude: lat.toFixed(2),
+    longitude: lon.toFixed(2),
     current: "temperature_2m,weather_code,wind_speed_10m",
     daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
     temperature_unit: "fahrenheit",

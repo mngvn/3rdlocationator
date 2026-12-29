@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ExternalLink } from "lucide-react";
-import { DAYS } from "../utils/happyHours.js";
+import { DAYS } from "../utils/openingHours.js";
 import { safeWebUrl } from "../utils/safeUrl.js";
 import Modal from "./Modal";
 

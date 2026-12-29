@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Clock, Footprints } from "lucide-react";
+import { Clock, DoorOpen, Footprints } from "lucide-react";
 import { TYPE_KEYS, VENUE_TYPES } from "../data/venueTypes";
 import { walkingMinutes } from "../utils/distance.js";
 import { DEFAULT_FILTERS, hasActiveFilters } from "../utils/filterVenues.js";
@@ -55,6 +55,12 @@ export default function Filters({ venues, filters, onChange, hasHome }) {
       </div>
 
       <div className="pills">
+        <button
+          type="button"
+          className={`pill ${filters.openNow ? "active" : ""}`}
+          aria-pressed={filters.openNow}
+          onClick={() => set({ openNow: !filters.openNow })}
+        ><DoorOpen size={14} /> Open now</button>
         <button
           type="button"
           className={`pill ${filters.happyHourOnly ? "active" : ""}`}

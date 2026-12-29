@@ -54,8 +54,10 @@ function parseRow(b) {
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const cache = new Map(); // "lat,lon" → { fetched, events }
 
-export async function fetchUpcomingEvents(home, radiusKm = 200) {
-  const key = `${home.lat.toFixed(3)},${home.lon.toFixed(3)}`;
+export async function fetchUpcomingEvents(place, radiusKm = 80) {
+  // Rounded to about 1 km: no need to send anyone's exact address.
+  const home = { lat: place.lat.toFixed(2), lon: place.lon.toFixed(2) };
+  const key = `${home.lat},${home.lon}`;
   const cached = cache.get(key);
   if (cached && Date.now() - cached.fetched < CACHE_TTL_MS) return cached.events;
 

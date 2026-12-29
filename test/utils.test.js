@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_FILTERS, filterVenues } from "../src/utils/filterVenues.js";
-import { DAYS, normalizeHappyHour, parseOsmHappyHours, todaysHappyHours } from "../src/utils/happyHours.js";
+import { normalizeHappyHour, parseOsmHappyHours, todaysHappyHours } from "../src/utils/happyHours.js";
+import { DAYS } from "../src/utils/openingHours.js";
 import { placeFromNominatim, placeFromPhoton, upgradeSavedPlace } from "../src/utils/places.js";
 import { formatRoute } from "../src/utils/routing.js";
 import { safeWebUrl } from "../src/utils/safeUrl.js";
@@ -26,20 +27,20 @@ test("happy hours: text it cannot read is skipped", () => {
 });
 
 test("happy hours: today, including Sunday and the old storage format", () => {
-  const sunday = new Date(2026, 5, 7);
+  const sunday = { day: 6, minutes: 600 };
   const hh = normalizeHappyHour([{ days: ["Sun"], start: "16:00", end: "18:00" }]);
   assert.equal(todaysHappyHours(hh, sunday).length, 1);
-  assert.equal(todaysHappyHours(hh, new Date(2026, 5, 8)).length, 0);
+  assert.equal(todaysHappyHours(hh, { day: 0, minutes: 600 }).length, 0);
   assert.equal(todaysHappyHours({ status: "none", entries: [] }, sunday).length, 0);
 });
 
 test("places: Photon cities and addresses", () => {
   const at = { coordinates: [-93.2, 44.9] };
   const city = placeFromPhoton({ geometry: at, properties: { osm_type: "R", osm_id: 1, name: "Minneapolis", state: "Minnesota", country: "United States" } });
-  assert.equal(city.label, "Minneapolis, Minnesota, United States");
+  assert.equal(city.label, "Minneapolis, Minnesota");
   assert.deepEqual([city.lat, city.lon], [44.9, -93.2]);
   const address = placeFromPhoton({ geometry: at, properties: { osm_type: "N", osm_id: 2, housenumber: "100", street: "Main St", city: "Minneapolis", country: "United States" } });
-  assert.equal(address.label, "100 Main St, Minneapolis, United States");
+  assert.equal(address.label, "100 Main St, Minneapolis");
 });
 
 test("places: recent searches saved by older versions still work", () => {
@@ -58,14 +59,15 @@ test("routes: driving times from older saved routes become walking times", () =>
 test("filters combine", () => {
   const home = { lat: 45, lon: -93 };
   const venues = [
-    { id: "a", name: "Copper & Rye", type: "bar", lat: 45, lon: -93 },
+    { id: "a", name: "Copper & Rye", type: "bar", lat: 45, lon: -93, openingHours: "Mo 10:00-22:00" },
     { id: "b", name: "Copper Cafe", type: "cafe", lat: 45, lon: -93 },
     { id: "c", name: "Copper Far", type: "bar", lat: 45.1, lon: -93 },
   ];
-  const ids = (patch) => filterVenues(venues, { ...DEFAULT_FILTERS, ...patch }, { happyHours: { b: { status: "known", entries: [{ days: DAYS }] } }, home }).map((v) => v.id);
+  const ids = (patch) => filterVenues(venues, { ...DEFAULT_FILTERS, ...patch }, { happyHours: { b: { status: "known", entries: [{ days: DAYS }] } }, home, now: { day: 0, minutes: 720 } }).map((v) => v.id);
   assert.deepEqual(ids({}), ["a", "b", "c"]);
   assert.deepEqual(ids({ search: "copper", types: ["bar"], walkingOnly: true }), ["a"]);
   assert.deepEqual(ids({ happyHourOnly: true }), ["b"]);
+  assert.deepEqual(ids({ openNow: true }), ["a"]); // unknown hours don't count as open
 });
 
 test("links from map data must be web addresses", () => {

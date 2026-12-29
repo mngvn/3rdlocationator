@@ -3,17 +3,18 @@ import { Clock, Heart, Star } from "lucide-react";
 import { VENUE_TYPES } from "../data/venueTypes";
 import { formatWalk, milesBetween } from "../utils/distance.js";
 import { formatHappyHour, normalizeHappyHour, todaysHappyHours } from "../utils/happyHours.js";
+import OpenStatus from "./OpenStatus";
 import { VenueIcon } from "./VenueIcon";
 
 const PAGE_SIZE = 50; // dense downtowns return well over a thousand venues
 
-const VenueRow = memo(function VenueRow({ venue, selected, isFavorite, happyHour, rating, notes, home, onSelect, onToggleFavorite }) {
+const VenueRow = memo(function VenueRow({ venue, selected, isFavorite, happyHour, rating, notes, home, now, onSelect, onToggleFavorite }) {
   const ref = useRef(null);
   useEffect(() => {
     if (selected) ref.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [selected]);
 
-  const [today] = todaysHappyHours(normalizeHappyHour(happyHour));
+  const [today] = todaysHappyHours(normalizeHappyHour(happyHour), now);
   const details = [venue.address || VENUE_TYPES[venue.type]?.label, home && formatWalk(milesBetween(home, venue))];
 
   return (
@@ -23,7 +24,8 @@ const VenueRow = memo(function VenueRow({ venue, selected, isFavorite, happyHour
         <span className="venue-row-text">
           <strong>{venue.name}</strong>
           <span>{details.filter(Boolean).join(" · ")}</span>
-          {today && <span className="hh-today"><Clock size={12} /> {formatHappyHour(today)}</span>}
+          <OpenStatus hours={venue.openingHours} now={now} />
+          {today && <span className="hh-today"><Clock size={12} /> Happy hour {formatHappyHour(today)}</span>}
           {isFavorite && rating > 0 && (
             <span className="row-rating" aria-label={`Rated ${rating} out of 5`}>
               {Array.from({ length: rating }, (_, i) => <Star key={i} size={12} fill="currentColor" />)}
@@ -49,7 +51,7 @@ export function FavoriteButton({ venue, isFavorite, onToggle }) {
   );
 }
 
-export default function VenueList({ venues, selectedId, favoriteIds, happyHours, ratings, notes, home, onSelect, onToggleFavorite }) {
+export default function VenueList({ venues, selectedId, favoriteIds, happyHours, ratings, notes, home, now, onSelect, onToggleFavorite }) {
   const [limit, setLimit] = useState(PAGE_SIZE);
   // A venue picked on the map must be in the list to be highlighted.
   const selectedIndex = selectedId ? venues.findIndex((v) => v.id === selectedId) : -1;
@@ -68,6 +70,7 @@ export default function VenueList({ venues, selectedId, favoriteIds, happyHours,
             rating={ratings[v.id] || 0}
             notes={notes[v.id]}
             home={home}
+            now={now}
             onSelect={onSelect}
             onToggleFavorite={onToggleFavorite}
           />

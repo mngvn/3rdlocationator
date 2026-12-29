@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { CloudRain, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CloudRain, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Share2 } from "lucide-react";
+import CrawlPlanner from "./components/CrawlPlanner";
 import CustomVenueModal from "./components/CustomVenueModal";
 import EventBanner from "./components/EventBanner";
 import Filters from "./components/Filters";
@@ -13,27 +14,36 @@ import VenueDetail from "./components/VenueDetail";
 import { VenueIconSprite } from "./components/VenueIcon";
 import VenueList from "./components/VenueList";
 import WeatherWidget from "./components/WeatherWidget";
+import { REGION } from "./data/region";
+import { useClock } from "./hooks/useClock";
 import { useLocalStorage } from "./hooks/useLocalStorage";
 import { useEvents, useRadar, useWeather } from "./hooks/useNearby";
 import { MIN_VENUE_ZOOM, useVenues } from "./hooks/useVenues";
 import { bboxCenter, expandBbox, inBbox } from "./utils/bbox.js";
+import { MAX_STOPS } from "./utils/crawl.js";
 import { milesBetween, venuesNearLine } from "./utils/distance.js";
 import { DEFAULT_FILTERS, filterVenues, hasActiveFilters } from "./utils/filterVenues.js";
 import { normalizeHappyHour, parseOsmHappyHours } from "./utils/happyHours.js";
+import { openStatus } from "./utils/openingHours.js";
 import { findPlace } from "./utils/places.js";
 import { fetchWalkingRoute } from "./utils/routing.js";
+import { MAX_SHARED_VENUES, isShareHash, readShareHash, shareHash } from "./utils/share.js";
 
 const TABS = ["Search", "Favorites", "Custom", "Routes"];
 const ROUTE_COLORS = ["#4a9be8", "#2ea84a", "#e8408b", "#9560b8", "#2a9d8f", "#d04040", "#c47d10", "#7d8fe0"];
 const SEARCH_ZOOM = 14;
 const VENUE_ZOOM = 17;
-const ROUTE_ZOOM = 15;
 const NONE = [];
 
 const byName = (a, b) => a.name.localeCompare(b.name);
 
 function uniqueById(...lists) {
   return [...new Map(lists.flat().map((v) => [v.id, v])).values()];
+}
+
+// Take a link's data out of the address bar once it no longer matches the page.
+function clearShareLink() {
+  if (isShareHash(location.hash)) history.replaceState(null, "", location.pathname + location.search);
 }
 
 function without(record, key) {
@@ -53,10 +63,14 @@ export default function App() {
   const [savedRoutes, setSavedRoutes] = useLocalStorage("bh_saved_routes", NONE);
   const [radarOn, setRadarOn] = useLocalStorage("bh_radar_on", false);
 
-  const [tab, setTab] = useState("Search");
+  const [crawl, setCrawl] = useLocalStorage("bh_crawl", NONE); // venues, in walking order
+
+  const [tab, setTab] = useState("Search"); // one of TABS, or "Shared" once a link brought venues
+  const [shared, setShared] = useState(NONE); // venues that came from a link
+  const [toast, setToast] = useState(null); // { text, action?: "crawl" }
   const [panelOpen, setPanelOpen] = useState(true);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
-  const [view, setView] = useState({ zoom: home ? SEARCH_ZOOM : 4, bounds: null });
+  const [view, setView] = useState({ zoom: home ? SEARCH_ZOOM : REGION.zoom, bounds: null });
   const [mapTarget, setMapTarget] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [clicked, setClicked] = useState(null);
@@ -72,6 +86,7 @@ export default function App() {
   const [highlightedRouteId, setHighlightedRouteId] = useState(null);
 
   const detailRef = useRef(null);
+  const now = useClock();
   const weather = useWeather(home);
   const events = useEvents(home);
   const [hiddenEvents, setHiddenEvents] = useState(null);
@@ -90,6 +105,7 @@ export default function App() {
   // ── Searching ──────────────────────────────────────
   const goToPlace = useCallback(({ label, lat, lon }) => {
     area.reset();
+    clearShareLink();
     setFindError(null);
     setSelectedId(null);
     setTab("Search");
@@ -103,12 +119,33 @@ export default function App() {
     try {
       const place = await findPlace(query);
       if (place) goToPlace(place);
-      else setFindError("Couldn't find that place. Try adding a city or state.");
+      else setFindError(`Couldn't find that in the ${REGION.name}. Try a street address or neighborhood.`);
     } catch {
       setFindError("Place search isn't responding. Try again in a moment.");
     } finally {
       setFinding(false);
     }
+  }
+
+  function goNearMe() {
+    setFindError(null);
+    if (!navigator.geolocation) return setFindError("This browser can't share your location.");
+    setFinding(true);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setFinding(false);
+        const here = { label: "Your location", lat: coords.latitude, lon: coords.longitude };
+        if (inBbox(REGION.bbox, here)) goToPlace(here);
+        else setFindError(`You're outside the ${REGION.name}. Search for a neighborhood instead.`);
+      },
+      (e) => {
+        setFinding(false);
+        setFindError(e.code === e.PERMISSION_DENIED
+          ? "Location is blocked for this site. Allow it in your browser, or search instead."
+          : "Couldn't get your location. Try again, or search instead.");
+      },
+      { timeout: 10_000, maximumAge: 60_000 }
+    );
   }
 
   function handleMapMove(next) {
@@ -160,23 +197,26 @@ export default function App() {
   }, [area.venues, userVenues, view.bounds]);
 
   const sortedNearby = useMemo(() => {
-    const matches = filterVenues(nearby, filters, { happyHours, home });
+    const matches = filterVenues(nearby, filters, { happyHours, home, now });
     if (!home) return matches.sort(byName);
     const miles = new Map(matches.map((v) => [v.id, milesBetween(home, v)]));
     return matches.sort((a, b) => miles.get(a.id) - miles.get(b.id));
-  }, [nearby, filters, happyHours, home]);
+  }, [nearby, filters, happyHours, home, now]);
 
   const sortedFavorites = useMemo(
-    () => filterVenues(favorites, filters, { happyHours, home })
+    () => filterVenues(favorites, filters, { happyHours, home, now })
       .sort((a, b) => (ratings[b.id] || 0) - (ratings[a.id] || 0) || byName(a, b)),
-    [favorites, filters, happyHours, home, ratings]
+    [favorites, filters, happyHours, home, now, ratings]
   );
 
   const sortedUserVenues = useMemo(() => [...userVenues].sort(byName), [userVenues]);
 
   const selected = useMemo(
-    () => (selectedId ? uniqueById(favorites, userVenues, nearby).find((v) => v.id === selectedId) : null),
-    [selectedId, favorites, userVenues, nearby]
+    () => (selectedId
+      // Later lists win: loaded map data is fresher than a saved or shared copy.
+      ? uniqueById(shared, crawl, activeRoute?.stops || NONE, favorites, userVenues, nearby).find((v) => v.id === selectedId)
+      : null),
+    [selectedId, shared, crawl, activeRoute, favorites, userVenues, nearby]
   );
 
   // ── Routes ─────────────────────────────────────────
@@ -197,9 +237,12 @@ export default function App() {
     [activeRoute, routeCandidates]
   );
 
+  const stops = activeRoute?.stops || (activeRoute || tab !== "Routes" ? NONE : crawl);
+  const stopNumbers = useMemo(() => new Map(stops.map((v, i) => [v.id, i + 1])), [stops]);
+
   const routeVenues = useMemo(
-    () => uniqueById(venuesOnActiveRoute, ...venuesByRoute.values()),
-    [venuesOnActiveRoute, venuesByRoute]
+    () => uniqueById(stops, venuesOnActiveRoute, ...venuesByRoute.values()),
+    [stops, venuesOnActiveRoute, venuesByRoute]
   );
 
   // Pointing at one route narrows the glow to the venues along it.
@@ -208,15 +251,11 @@ export default function App() {
     [highlightedRouteId, venuesByRoute, routeVenues]
   );
 
-  function showRoute({ origin, destination }) {
-    setMapTarget({
-      lat: (origin.lat + destination.lat) / 2,
-      lon: (origin.lon + destination.lon) / 2,
-      zoom: ROUTE_ZOOM,
-    });
+  function showRoute({ geometry }) {
+    setMapTarget({ points: geometry.coordinates.map(([lon, lat]) => ({ lat, lon })) });
   }
 
-  async function planRoute(origin, destination) {
+  async function planRoute(points, extra) {
     setModal(null);
     setPickingStartFor(null);
     setPanelOpen(true);
@@ -225,10 +264,11 @@ export default function App() {
     setRouteError(null);
     setRouteLoading(true);
     try {
-      const route = await fetchWalkingRoute(origin, destination);
-      if (route) {
-        setActiveRoute({ origin, destination, ...route });
-        showRoute({ origin, destination });
+      const found = await fetchWalkingRoute(points);
+      if (found) {
+        const route = { origin: points[0], destination: points.at(-1), ...extra, ...found };
+        setActiveRoute(route);
+        showRoute(route);
       } else {
         setRouteError("There's no walkable route between those points.");
       }
@@ -239,11 +279,123 @@ export default function App() {
     }
   }
 
+  function clearRoute() {
+    clearShareLink();
+    setActiveRoute(null);
+    setRouteError(null);
+  }
+
   function saveRoute() {
     const id = `route_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     setSavedRoutes((prev) => [{ id, savedAt: Date.now(), ...activeRoute }, ...prev]);
-    setActiveRoute(null);
+    clearRoute();
     setTab("Routes");
+  }
+
+  // ── Crawl ──────────────────────────────────────────
+  function openCrawl() {
+    setSelectedId(null);
+    setPanelOpen(true);
+    setTab("Routes");
+    if (crawl.length) setMapTarget({ points: crawl });
+  }
+
+  function toggleCrawl(venue) {
+    if (crawl.some((v) => v.id === venue.id)) {
+      setCrawl(crawl.filter((v) => v.id !== venue.id));
+      setToast({ text: "Removed from your crawl" });
+    } else if (crawl.length >= MAX_STOPS) {
+      setToast({ text: `A crawl can have up to ${MAX_STOPS} stops`, action: "crawl" });
+    } else {
+      const next = [...crawl, venue];
+      setCrawl(next);
+      setToast({ text: next.length === 1 ? "Added. Pick another stop next" : `Added. ${next.length} stops so far`, action: "crawl" });
+    }
+  }
+
+  // ── Sharing ────────────────────────────────────────
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  async function share(title, data, note = "") {
+    let url = location.href.split("#")[0];
+    try {
+      url += await shareHash(data);
+    } catch {
+      return setToast({ text: "This browser is too old to make share links" });
+    }
+    // Phones get the system share sheet; elsewhere a copied link is quicker.
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+      try {
+        await navigator.share({ title, url });
+        return;
+      } catch (e) {
+        if (e.name === "AbortError") return; // closed the sheet
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setToast({ text: `Link copied${note}` });
+    } catch {
+      window.prompt("Copy this link:", url);
+    }
+  }
+
+  const shareVenue = (venue) => share(venue.name, { kind: "venue", venue });
+  const shareRoute = (route) =>
+    share(route.stops ? `Bar crawl: ${route.stops.map((v) => v.name).join(", ")}` : "Walking route", { kind: "route", route }, route.stops ? "" : ". It shows where the walk starts");
+  function shareFavorites() {
+    if (sortedFavorites.length > MAX_SHARED_VENUES) {
+      return setToast({ text: `A link holds up to ${MAX_SHARED_VENUES} venues. Filter the list first` });
+    }
+    share("Places to go", { kind: "list", venues: sortedFavorites });
+  }
+
+  // Open whatever a link holds, on arrival and when one is pasted later.
+  useEffect(() => {
+    let cancelled = false;
+    async function open() {
+      if (!isShareHash(location.hash)) return;
+      const data = await readShareHash(location.hash);
+      if (cancelled) return;
+      if (!data) {
+        clearShareLink();
+        setToast({ text: "That link is damaged or incomplete" });
+        return;
+      }
+      area.reset();
+      setPanelOpen(true);
+      setSelectedId(null);
+      setFilters(DEFAULT_FILTERS);
+      if (data.kind === "venue") {
+        setShared([data.venue]);
+        setTab("Search");
+        selectVenue(data.venue);
+      } else if (data.kind === "list") {
+        setShared(data.venues);
+        setTab("Shared");
+        setMapTarget({ points: data.venues });
+      } else {
+        setRouteError(null);
+        setActiveRoute(data.route);
+        setTab("Routes");
+        showRoute(data.route);
+      }
+    }
+    open();
+    window.addEventListener("hashchange", open);
+    return () => { cancelled = true; window.removeEventListener("hashchange", open); };
+  }, [area.reset, selectVenue]);
+
+  function saveShared() {
+    setFavorites((prev) => uniqueById(shared, prev));
+    clearShareLink();
+    setShared(NONE);
+    setTab("Favorites");
+    setToast({ text: `Saved ${shared.length} venue${shared.length !== 1 ? "s" : ""} to your favorites` });
   }
 
   // ── Map contents ───────────────────────────────────
@@ -252,21 +404,24 @@ export default function App() {
   const mapVenues = useMemo(() => {
     if (tab === "Favorites") return sortedFavorites;
     if (tab === "Custom") return userVenues;
+    if (tab === "Shared") return shared;
     if (tab === "Routes") return routeVenues;
     const box = view.zoom >= 15 && view.bounds ? expandBbox(view.bounds, 1.1) : null;
-    return uniqueById(box ? sortedNearby.filter((v) => inBbox(box, v)) : sortedNearby, sortedFavorites);
-  }, [tab, sortedNearby, sortedFavorites, userVenues, routeVenues, view]);
+    return uniqueById(box ? sortedNearby.filter((v) => inBbox(box, v)) : sortedNearby, sortedFavorites, stops);
+  }, [tab, sortedNearby, sortedFavorites, userVenues, shared, routeVenues, stops, view]);
 
   const tooFarOut = view.zoom < MIN_VENUE_ZOOM;
-  const happyHourCount = useMemo(
-    () => sortedNearby.filter((v) => normalizeHappyHour(happyHours[v.id])?.status === "known").length,
-    [sortedNearby, happyHours]
+  const unknownHours = useMemo(
+    () => (filters.openNow
+      ? filterVenues(nearby, { ...filters, openNow: false }, { happyHours, home, now }).filter((v) => !openStatus(v.openingHours, now)).length
+      : 0),
+    [nearby, filters, happyHours, home, now]
   );
 
   const tabCounts = { Favorites: favorites.length, Custom: userVenues.length, Routes: savedRoutes.length };
   const clearFilters = () => setFilters(DEFAULT_FILTERS);
   const listProps = {
-    selectedId, favoriteIds, happyHours, ratings, notes, home,
+    selectedId, favoriteIds, happyHours, ratings, notes, home, now,
     onSelect: selectVenue, onToggleFavorite: toggleFavorite,
   };
 
@@ -285,7 +440,8 @@ export default function App() {
 
   function searchTab() {
     if (!nearby.length) {
-      if (area.loading) return <p className="empty">Loading venues…</p>;
+      const starting = home && !view.bounds; // the map has not reported in yet
+      if (area.loading || starting) return <p className="empty">Loading venues…</p>;
       if (area.error) {
         return (
           <div className="empty">
@@ -294,11 +450,16 @@ export default function App() {
           </div>
         );
       }
-      if (tooFarOut || !view.bounds) {
+      if (tooFarOut) {
         return (
           <div className="empty">
             <h2>Where to?</h2>
-            <p>Search for a city or address, or zoom in on the map, to see bars, cafes, restaurants, theatres and more nearby.</p>
+            <p>Pick a neighborhood, search an address, or use your location.</p>
+            <div className="pills">
+              {REGION.neighborhoods.map((n) => (
+                <button key={n.name} type="button" className="pill" onClick={() => goToPlace({ label: n.name, ...n })}>{n.name}</button>
+              ))}
+            </div>
           </div>
         );
       }
@@ -311,7 +472,7 @@ export default function App() {
           <>
             <p className="result-count">
               {sortedNearby.length} venue{sortedNearby.length !== 1 ? "s" : ""}
-              {happyHourCount > 0 && `, ${happyHourCount} with a known happy hour`}
+              {filters.openNow && ` open now. ${unknownHours} more have no hours we can read`}
             </p>
             <VenueList venues={sortedNearby} {...listProps} />
           </>
@@ -325,8 +486,13 @@ export default function App() {
     return (
       <>
         <Filters venues={favorites} filters={filters} onChange={setFilters} hasHome={!!home} />
-        {hasActiveFilters(filters) && sortedFavorites.length > 0 && (
-          <p className="result-count">{sortedFavorites.length} of {favorites.length} favorites</p>
+        {sortedFavorites.length > 0 && (
+          <div className="list-head">
+            <p className="result-count">
+              {hasActiveFilters(filters) ? `${sortedFavorites.length} of ${favorites.length}` : favorites.length} favorite{favorites.length !== 1 && "s"}
+            </p>
+            <button type="button" className="btn-quiet" onClick={shareFavorites}><Share2 size={14} /> Share list</button>
+          </div>
         )}
         {sortedFavorites.length > 0
           ? <VenueList venues={sortedFavorites} {...listProps} />
@@ -340,8 +506,27 @@ export default function App() {
     return <VenueList venues={sortedUserVenues} {...listProps} />;
   }
 
+  function sharedTab() {
+    return (
+      <>
+        <div className="list-head">
+          <h2>Shared with you</h2>
+          <button type="button" className="btn-primary" onClick={saveShared}>{shared.length > 1 ? "Save all" : "Save"}</button>
+        </div>
+        <VenueList venues={shared} {...listProps} />
+      </>
+    );
+  }
+
   function routesTab() {
-    if (!savedRoutes.length) return <p className="empty">Tap anywhere on the map and choose "Walk to here" to plan a walk and see what's along the way.</p>;
+    if (!savedRoutes.length) {
+      return !crawl.length && !activeRoute && (
+        <div className="empty">
+          <h2>Plan a crawl</h2>
+          <p>Open a venue and choose "Add to crawl". With two or more stops you get a walking route to share. You can also tap the map and choose "Walk to here".</p>
+        </div>
+      );
+    }
     return (
       <SavedRoutes
         routes={coloredRoutes}
@@ -350,26 +535,27 @@ export default function App() {
         onHighlight={setHighlightedRouteId}
         onShow={showRoute}
         onSelectVenue={selectVenue}
+        onShare={shareRoute}
         onDelete={(id) => setSavedRoutes((prev) => prev.filter((r) => r.id !== id))}
       />
     );
   }
 
-  const tabContent = { Search: searchTab, Favorites: favoritesTab, Custom: customTab, Routes: routesTab };
+  const tabContent = { Search: searchTab, Favorites: favoritesTab, Custom: customTab, Shared: sharedTab, Routes: routesTab };
 
   return (
     <div className={`app ${panelOpen ? "" : "panel-closed"} ${selected ? "has-detail" : ""}`}>
       <VenueIconSprite />
 
       <header className="masthead">
-        <h1>3rdlocationator</h1>
-        <LocationSearch onPlace={goToPlace} onQuery={goToQuery} busy={finding} />
+        <h1>3rdlocationator <small>{REGION.name}</small></h1>
+        <LocationSearch onPlace={goToPlace} onQuery={goToQuery} onNearMe={goNearMe} busy={finding} />
         {findError && <p className="error" role="alert">{findError}</p>}
       </header>
 
       <aside className="panel" aria-label="Venues">
         <nav className="tabs" aria-label="Lists">
-          {TABS.map((t) => (
+          {(shared.length ? [...TABS, "Shared"] : TABS).map((t) => (
             <button
               key={t}
               type="button"
@@ -386,10 +572,21 @@ export default function App() {
               route={activeRoute}
               loading={routeLoading}
               error={routeError}
-              venues={venuesOnActiveRoute}
+              venues={venuesOnActiveRoute.filter((v) => !stopNumbers.has(v.id))}
               onSelectVenue={selectVenue}
               onSave={saveRoute}
-              onClear={() => { setActiveRoute(null); setRouteError(null); }}
+              onShare={shareRoute}
+              onClear={clearRoute}
+            />
+          )}
+          {tab === "Routes" && crawl.length > 0 && activeRoute?.stops !== crawl && (
+            <CrawlPlanner
+              stops={crawl}
+              now={now}
+              busy={routeLoading}
+              onChange={setCrawl}
+              onSelect={selectVenue}
+              onMap={() => planRoute(crawl, { stops: crawl })}
             />
           )}
           {tabContent[tab]()}
@@ -405,6 +602,7 @@ export default function App() {
             venues={mapVenues}
             favoriteIds={favoriteIds}
             glowIds={glowIds}
+            stopNumbers={stopNumbers}
             selected={selected}
             detailRef={detailRef}
             onSelect={selectVenue}
@@ -417,7 +615,7 @@ export default function App() {
             highlightedRouteId={highlightedRouteId}
             clicked={clicked}
             onMove={handleMapMove}
-            onClick={(point) => (pickingStartFor ? planRoute(point, pickingStartFor) : setClicked(point))}
+            onClick={(point) => (pickingStartFor ? planRoute([point, pickingStartFor]) : setClicked(point))}
             onAddHere={(point) => { setClicked(null); setModal({ kind: "add", spot: { ...point, clicked: true } }); }}
             onRouteHere={(point) => { setClicked(null); setModal({ kind: "route", destination: point }); }}
             onDismissClick={() => setClicked(null)}
@@ -458,14 +656,27 @@ export default function App() {
           rating={ratings[selected.id] || 0}
           notes={notes[selected.id]}
           home={home}
+          now={now}
+          inCrawl={crawl.some((v) => v.id === selected.id)}
+          onToggleCrawl={toggleCrawl}
+          onShare={shareVenue}
           onToggleFavorite={toggleFavorite}
           onEditHappyHour={(venue) => setModal({ kind: "happyHour", venue })}
           onEditNotes={(venue) => setModal({ kind: "notes", venue })}
           onSetRating={saveRating}
-          onDelete={deleteVenue}
-          onClose={() => setSelectedId(null)}
+          onDelete={userVenues.some((v) => v.id === selected.id) ? deleteVenue : null}
+          onClose={() => { setSelectedId(null); if (tab === "Search") clearShareLink(); }}
         />
       )}
+
+      <div className="toast" role="status">
+        {toast && (
+          <div className="map-chip">
+            {toast.text}
+            {toast.action === "crawl" && <button type="button" onClick={() => { setToast(null); openCrawl(); }}>View crawl</button>}
+          </div>
+        )}
+      </div>
 
       {modal?.kind === "happyHour" && (
         <HappyHourModal
@@ -489,7 +700,7 @@ export default function App() {
       {modal?.kind === "route" && (
         <RouteStartModal
           home={home}
-          onStartFromHome={() => planRoute(home, modal.destination)}
+          onStartFromHome={() => planRoute([home, modal.destination])}
           onPickOnMap={() => { setPickingStartFor(modal.destination); setModal(null); }}
           onClose={() => setModal(null)}
         />

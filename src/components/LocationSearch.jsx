@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { History, MapPin, Search } from "lucide-react";
+import { History, LocateFixed, MapPin, Search } from "lucide-react";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { suggestPlaces, upgradeSavedPlace } from "../utils/places.js";
 
@@ -14,8 +14,9 @@ function Highlighted({ text, q }) {
   return <>{text.slice(0, idx)}<mark>{text.slice(idx, idx + q.length)}</mark>{text.slice(idx + q.length)}</>;
 }
 
-// Calls onPlace(place) for a picked suggestion, onQuery(text) for free text.
-export default function LocationSearch({ onPlace, onQuery, busy }) {
+// Calls onPlace(place) for a picked suggestion, onQuery(text) for free text,
+// and onNearMe() for the location button.
+export default function LocationSearch({ onPlace, onQuery, onNearMe, busy }) {
   const [input, setInput] = useState("");
   const [suggestions, setSuggestions] = useState([]);
   const [activeIdx, setActiveIdx] = useState(-1);
@@ -138,12 +139,12 @@ export default function LocationSearch({ onPlace, onQuery, busy }) {
         ref={inputRef}
         type="text"
         role="combobox"
-        aria-label="City or address"
+        aria-label="Neighborhood or address"
         aria-expanded={isOpen}
         aria-controls="place-options"
         aria-autocomplete="both"
         aria-activedescendant={isOpen && activeIdx >= 0 ? `place-${activeIdx}` : undefined}
-        placeholder="City or address"
+        placeholder="Area or address"
         value={input}
         onChange={handleInput}
         onKeyDown={handleKeyDown}
@@ -152,7 +153,10 @@ export default function LocationSearch({ onPlace, onQuery, busy }) {
         autoComplete="off"
         spellCheck={false}
       />
-      <button type="submit" className="btn-primary" disabled={busy || !input.trim()}>{busy ? "Finding…" : "Go"}</button>
+      <button type="submit" className="btn-primary" disabled={busy || !input.trim()}>Go</button>
+      <button type="button" className="near-me" disabled={busy} onClick={() => { close(""); onNearMe(); }} aria-label="Near me" title="Near me">
+        {busy ? <span className="spinner" /> : <LocateFixed size={18} />}
+      </button>
       {isOpen && (
         <div className="autocomplete">
           {showingRecents && (

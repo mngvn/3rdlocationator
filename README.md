@@ -1,18 +1,24 @@
 # 3rdlocationator
 
-Find somewhere to go that isn't home or work. Search a city or address and see
-the bars, cafes, restaurants, theatres and other venues around it on a map.
+Find somewhere to go in the Twin Cities that isn't home or work: the bars,
+cafes, restaurants, theatres and other venues around Minneapolis and St. Paul,
+on a map.
 
 ## What it does
 
-- **Search** any place and browse nearby venues, filtered by type, name, walking distance or happy hour.
+- **Near me**, a neighborhood, or any address in the metro.
+- **Open now**, from OpenStreetMap opening hours. Venues without readable hours are left out rather than guessed at.
+- **Bar crawls**: collect up to 8 stops, put them in the shortest order, and get one walking route.
+- **Share links** for a venue, your favorites or a crawl.
 - **Happy hours** are imported from OpenStreetMap where they exist, and you can add your own.
-- **Favorites** hold your ratings and notes.
-- **Custom venues** let you add places the map is missing.
-- **Walking routes** show which venues are along the way.
-- **Weather, rain radar and upcoming events** for the area you searched.
+- **Favorites** with ratings and notes, and **custom venues** the map is missing.
+- **Weather, rain radar and upcoming events.**
 
-Everything you save stays in your own browser. There is no account and no server.
+Everything you save stays in your own browser. There is no account and no
+server. A share link carries its data inside the link itself, and never
+includes your ratings or notes. A shared walk does show where it starts.
+
+To point the app at another city, edit `src/data/region.js`.
 
 ## Run it
 
