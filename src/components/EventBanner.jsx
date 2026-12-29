@@ -1,88 +1,46 @@
-import { useState, useEffect } from "react";
-import { safeWebUrl } from "../utils/safeUrl";
-
-function formatEventDate(dt) {
-  if (!dt) return "";
-  // Bandsintown gives e.g. "2026-05-14T20:00:00"
-  const [datePart, timePart] = dt.split("T");
-  const [y, m, d] = datePart.split("-").map(Number);
-  const dateObj = new Date(y, m - 1, d);
-  let out = dateObj.toLocaleDateString(undefined, {
-    weekday: "short", month: "short", day: "numeric",
-  });
-  if (timePart) {
-    const [hh, mm] = timePart.split(":").map(Number);
-    const t = new Date();
-    t.setHours(hh, mm, 0, 0);
-    out += ` · ${t.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
-  }
-  return out;
-}
+import { useEffect, useState } from "react";
+import { CalendarDays, X } from "lucide-react";
+import { safeWebUrl } from "../utils/safeUrl.js";
 
 const ROTATE_MS = 5500;
 
-export default function EventBanner({ events, loading, onClose }) {
+// Wikidata only knows the day, so the time part ("T00:00:00Z") is ignored.
+function formatDay(iso) {
+  const [y, m, d] = iso.split("T")[0].split("-").map(Number);
+  if (!y || !m || !d) return "";
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
+export default function EventBanner({ events, onClose }) {
   const [idx, setIdx] = useState(0);
   const [paused, setPaused] = useState(false);
 
-  // Reset to 0 when the event list changes (new home location, etc.)
-  useEffect(() => { setIdx(0); }, [events]);
-
-  // Auto-rotate; pauses while user is hovering.
   useEffect(() => {
     if (paused || events.length < 2) return;
-    const id = setInterval(() => {
-      setIdx((i) => (i + 1) % events.length);
-    }, ROTATE_MS);
+    const id = setInterval(() => setIdx((i) => (i + 1) % events.length), ROTATE_MS);
     return () => clearInterval(id);
   }, [paused, events.length]);
 
-  if (!events.length && !loading) return null;
-
-  const e = events[idx];
-  const eventUrl = safeWebUrl(e?.url);
+  const event = events[idx % events.length];
+  const url = safeWebUrl(event.url);
 
   return (
-    <div
+    <section
       className="event-banner"
+      aria-label="Upcoming events nearby"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
     >
-      {loading && !events.length ? (
-        <div className="event-banner-inner">
-          <span className="event-banner-emoji">🎤</span>
-          <span>Looking for upcoming events nearby…</span>
-        </div>
-      ) : (
-        <div className="event-banner-inner" key={idx}>
-          <span className="event-banner-emoji">🎤</span>
-          <span className="event-banner-text">
-            <strong>{e.artist}</strong>
-            <span className="event-banner-sep">•</span>
-            <span className="event-banner-venue">{e.venue}</span>
-            <span className="event-banner-sep">•</span>
-            <span className="event-banner-date">{formatEventDate(e.date)}</span>
-          </span>
-          {eventUrl && (
-            <a
-              className="event-banner-link"
-              href={eventUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Tickets →
-            </a>
-          )}
-          <span className="event-banner-position">
-            {idx + 1} / {events.length}
-          </span>
-        </div>
-      )}
-      {onClose && (
-        <button className="event-banner-close" onClick={onClose} title="Hide event banner">
-          ✕
-        </button>
-      )}
-    </div>
+      <CalendarDays size={16} aria-hidden="true" />
+      <span className="event-banner-text">
+        <strong>{event.name}</strong>
+        {[event.venue, formatDay(event.date)].filter(Boolean).map((part) => <span key={part}> · {part}</span>)}
+      </span>
+      {url && <a href={url} target="_blank" rel="noopener noreferrer">Details</a>}
+      {events.length > 1 && <span className="event-banner-count">{(idx % events.length) + 1}/{events.length}</span>}
+      <button type="button" className="icon-btn" onClick={onClose} aria-label="Hide events"><X size={16} /></button>
+    </section>
   );
 }

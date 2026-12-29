@@ -1,96 +1,88 @@
-import { VenueIconReact } from "./VenueIcon";
+import { useMemo, useState } from "react";
+import { Clock, Footprints } from "lucide-react";
+import { TYPE_KEYS, VENUE_TYPES } from "../data/venueTypes";
+import { walkingMinutes } from "../utils/distance.js";
+import { DEFAULT_FILTERS, hasActiveFilters } from "../utils/filterVenues.js";
+import { VenueIcon } from "./VenueIcon";
 
-// `value` matches the type used everywhere else (overpass parseVenue, map
-// markers, venue cards). Icons come from the same VENUE_ICON map so the
-// filter pills, the venue-card titles, and the map pins all stay in sync.
-const TYPE_OPTIONS = [
-  { value: "bar",            label: "Bars" },
-  { value: "pub",            label: "Pubs" },
-  { value: "biergarten",     label: "Beer Gardens" },
-  { value: "restaurant",     label: "Restaurants" },
-  { value: "fast_food",      label: "Fast Food" },
-  { value: "food_court",     label: "Food Courts" },
-  { value: "cafe",           label: "Cafes" },
-  { value: "ice_cream",      label: "Ice Cream" },
-  { value: "nightclub",      label: "Nightclubs" },
-  { value: "stripclub",      label: "Adult Clubs" },
-  { value: "music_venue",    label: "Music Venues" },
-  { value: "cinema",         label: "Cinemas" },
-  { value: "theatre",        label: "Theatres" },
-  { value: "arts_centre",    label: "Arts Centres" },
-  { value: "events_venue",   label: "Event Spaces" },
-  { value: "sporting_arena", label: "Sporting Arenas" },
-  { value: "casino",         label: "Casinos" },
-  { value: "liquor_store",   label: "Liquor Stores" },
-  { value: "wine_shop",      label: "Wine Shops" },
-];
+const PILLS_SHOWN = 6;
 
-function toggleType(types, value) {
-  return types.includes(value) ? types.filter((t) => t !== value) : [...types, value];
-}
+// Only offers the types that exist in `venues`, most common first.
+export default function Filters({ venues, filters, onChange, hasHome }) {
+  const [showAll, setShowAll] = useState(false);
+  const set = (patch) => onChange({ ...filters, ...patch });
 
-export default function Filters({ filters, onChange, hasHomeLocation, mode = "favorites" }) {
-  const types = filters.types || [];
+  const { counts, types } = useMemo(() => {
+    const counts = {};
+    for (const v of venues) counts[v.type] = (counts[v.type] || 0) + 1;
+    const types = TYPE_KEYS
+      .filter((t) => counts[t] || filters.types.includes(t))
+      .sort((a, b) => (counts[b] || 0) - (counts[a] || 0));
+    return { counts, types };
+  }, [venues, filters.types]);
+
+  const shown = showAll ? types : types.filter((t, i) => i < PILLS_SHOWN || filters.types.includes(t));
+  const hiddenCount = types.length - shown.length;
+
+  function toggleType(type) {
+    set({ types: filters.types.includes(type) ? filters.types.filter((t) => t !== type) : [...filters.types, type] });
+  }
 
   return (
     <div className="filters">
       <input
-        type="text"
-        placeholder="Filter by name…"
-        value={filters.search || ""}
-        onChange={(e) => onChange({ ...filters, search: e.target.value })}
-        className="filter-search"
+        type="search"
+        aria-label="Filter by name"
+        placeholder="Filter by name"
+        value={filters.search}
+        onChange={(e) => set({ search: e.target.value })}
       />
 
-      <div className="filter-label">Venue type</div>
-      <div className="type-pills">
-        {TYPE_OPTIONS.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            className={`type-pill ${types.includes(o.value) ? "active" : ""}`}
-            onClick={() => onChange({ ...filters, types: toggleType(types, o.value) })}
-          >
-            <VenueIconReact type={o.value} size={14} strokeWidth={2.2} />
-            {o.label}
+      <div className="pills">
+        {shown.map((t) => {
+          const active = filters.types.includes(t);
+          return (
+            <button key={t} type="button" className={`pill ${active ? "active" : ""}`} aria-pressed={active} onClick={() => toggleType(t)}>
+              <VenueIcon type={t} size={14} /> {VENUE_TYPES[t].plural} <small>{counts[t] || 0}</small>
+            </button>
+          );
+        })}
+        {(hiddenCount > 0 || showAll) && types.length > PILLS_SHOWN && (
+          <button type="button" className="btn-quiet" onClick={() => setShowAll(!showAll)}>
+            {showAll ? "Fewer" : `${hiddenCount} more`}
           </button>
-        ))}
+        )}
       </div>
 
-      {mode === "favorites" && (
-        <label className="filter-check">
-          <input
-            type="checkbox"
-            checked={filters.happyHourOnly}
-            onChange={(e) => onChange({ ...filters, happyHourOnly: e.target.checked })}
-          />
-          Happy hour today only
-        </label>
-      )}
+      <div className="pills">
+        <button
+          type="button"
+          className={`pill ${filters.happyHourOnly ? "active" : ""}`}
+          aria-pressed={filters.happyHourOnly}
+          onClick={() => set({ happyHourOnly: !filters.happyHourOnly })}
+        ><Clock size={14} /> Happy hour today</button>
+        {hasHome && (
+          <button
+            type="button"
+            className={`pill ${filters.walkingOnly ? "active" : ""}`}
+            aria-pressed={filters.walkingOnly}
+            onClick={() => set({ walkingOnly: !filters.walkingOnly })}
+          ><Footprints size={14} /> Walkable</button>
+        )}
+        {hasActiveFilters(filters) && (
+          <button type="button" className="btn-quiet" onClick={() => onChange({ ...DEFAULT_FILTERS, maxMiles: filters.maxMiles })}>Clear</button>
+        )}
+      </div>
 
-      {hasHomeLocation && (
-        <div className="filter-distance">
-          <label className="filter-check">
-            <input
-              type="checkbox"
-              checked={filters.walkingOnly}
-              onChange={(e) => onChange({ ...filters, walkingOnly: e.target.checked })}
-            />
-            🚶 Walk somewhere
-          </label>
-          <label className="filter-range">
-            Max: {filters.maxMiles.toFixed(2)} mi · ~{Math.round(filters.maxMiles * 20)} min
-            <input
-              type="range"
-              min="0.05"
-              max="1"
-              step="0.05"
-              value={filters.maxMiles}
-              onChange={(e) => onChange({ ...filters, maxMiles: parseFloat(e.target.value) })}
-              disabled={!filters.walkingOnly}
-            />
-          </label>
-        </div>
+      {hasHome && filters.walkingOnly && (
+        <label className="filter-range">
+          <span>Within {filters.maxMiles.toFixed(2)} mi, about {walkingMinutes(filters.maxMiles)} min</span>
+          <input
+            type="range" min="0.05" max="1" step="0.05"
+            value={filters.maxMiles}
+            onChange={(e) => set({ maxMiles: parseFloat(e.target.value) })}
+          />
+        </label>
       )}
     </div>
   );

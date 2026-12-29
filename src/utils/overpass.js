@@ -4,9 +4,11 @@ const OVERPASS_ENDPOINTS = [
   "https://overpass.openstreetmap.ru/api/interpreter",
 ];
 
-// All node types we pull from OSM, keyed by the type string we use internally.
-// Each value is the OSM filter clause (without coordinates, which get appended).
-const NODE_FILTERS = [
+// Give up on a server that hangs and move on to the next one.
+const ENDPOINT_TIMEOUT_MS = 30_000;
+
+// The kinds of place we pull from OpenStreetMap.
+const VENUE_FILTERS = [
   "[amenity=bar]",
   "[amenity=pub]",
   "[amenity=restaurant]",
@@ -30,17 +32,9 @@ const NODE_FILTERS = [
 // `nwr` = node + way + relation, so we don't miss venues mapped as building
 // polygons (e.g. the Gay 90's in Minneapolis is a way, not a node).
 // `out center` returns a representative lat/lon for ways/relations.
-function buildQuery(lat, lon, radiusMeters) {
-  const clauses = NODE_FILTERS
-    .map((f) => `      nwr${f}(around:${radiusMeters},${lat},${lon});`)
-    .join("\n");
-  return `[out:json][timeout:25];\n(\n${clauses}\n);\nout tags center;`;
-}
-
-function buildBboxQuery(south, west, north, east) {
-  const bbox = `${south},${west},${north},${east}`;
-  const clauses = NODE_FILTERS
-    .map((f) => `      nwr${f}(${bbox});`)
+function buildQuery({ south, west, north, east }) {
+  const clauses = VENUE_FILTERS
+    .map((f) => `  nwr${f}(${south},${west},${north},${east});`)
     .join("\n");
   return `[out:json][timeout:25];\n(\n${clauses}\n);\nout tags center;`;
 }
@@ -62,7 +56,7 @@ function parseVenue(el) {
   const id = el.type === "node" ? String(el.id) : `${el.type}/${el.id}`;
   return {
     id,
-    name: t.name || "Unnamed",
+    name: t.name,
     type,
     lat,
     lon,
@@ -75,61 +69,27 @@ function parseVenue(el) {
   };
 }
 
-async function tryEndpoint(url, query) {
+async function queryEndpoint(url, query, signal) {
   const res = await fetch(url, {
     method: "POST",
-    body: `data=${encodeURIComponent(query)}`,
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ data: query }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(ENDPOINT_TIMEOUT_MS)]),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 
-export async function searchVenuesBbox(south, west, north, east) {
-  const query = buildBboxQuery(south, west, north, east);
-  let lastError = null;
+export async function searchVenuesBbox(bbox, signal) {
+  const query = buildQuery(bbox);
+  let lastError;
   for (const url of OVERPASS_ENDPOINTS) {
     try {
-      const data = await tryEndpoint(url, query);
-      return data.elements
-        .filter((el) => el.tags?.name)
-        .map(parseVenue)
-        .filter(Boolean)
-        .sort((a, b) => a.name.localeCompare(b.name));
+      const data = await queryEndpoint(url, query, signal);
+      return data.elements.filter((el) => el.tags?.name).map(parseVenue).filter(Boolean);
     } catch (e) {
+      if (signal.aborted) throw e;
       lastError = e;
     }
   }
-  throw lastError || new Error("All Overpass endpoints failed");
-}
-
-export async function searchVenuesNear(lat, lon, radiusMeters = 5000) {
-  const query = buildQuery(lat, lon, radiusMeters);
-  let lastError = null;
-  for (const url of OVERPASS_ENDPOINTS) {
-    try {
-      const data = await tryEndpoint(url, query);
-      return data.elements
-        .filter((el) => el.tags?.name)
-        .map(parseVenue)
-        .filter(Boolean)
-        .sort((a, b) => a.name.localeCompare(b.name));
-    } catch (e) {
-      lastError = e;
-    }
-  }
-  throw lastError || new Error("All Overpass endpoints failed");
-}
-
-export async function geocodeAddress(address) {
-  const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(address)}&limit=1`;
-  const res = await fetch(url, { headers: { Accept: "application/json" } });
-  if (!res.ok) throw new Error("Geocoding failed");
-  const data = await res.json();
-  if (!data.length) throw new Error("Address not found");
-  return {
-    lat: parseFloat(data[0].lat),
-    lon: parseFloat(data[0].lon),
-    label: data[0].display_name,
-  };
+  throw lastError;
 }
