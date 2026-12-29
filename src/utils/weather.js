@@ -28,38 +28,37 @@ export const WEATHER_CODES = {
   99: { emoji: "⛈️", label: "Heavy thunderstorm" },
 };
 
-export async function fetchWeather(lat, lon) {
+export async function fetchWeather({ lat, lon }) {
   const params = new URLSearchParams({
-    latitude: String(lat),
-    longitude: String(lon),
-    current: "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,is_day",
-    daily: "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max",
+    // Rounded to about 1 km: weather doesn't need to know someone's address.
+    latitude: lat.toFixed(2),
+    longitude: lon.toFixed(2),
+    current: "temperature_2m,weather_code,wind_speed_10m",
+    daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
     temperature_unit: "fahrenheit",
     wind_speed_unit: "mph",
     timezone: "auto",
-    forecast_days: "3",
+    forecast_days: "1",
   });
   const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
   if (!res.ok) throw new Error("Weather fetch failed");
   return res.json();
 }
 
-export async function fetchRadarFrames() {
+// Since January 2026 RainViewer's free tiles stop at zoom 7 and come in one
+// color scheme (2, "Universal Blue"). Leaflet stretches them when zoomed in.
+export const RADAR_MAX_NATIVE_ZOOM = 7;
+const RADAR_COLOR_SCHEME = 2;
+
+// The newest radar frame as { url, time }, with url a Leaflet tile template.
+export async function fetchRadarFrame() {
   const res = await fetch("https://api.rainviewer.com/public/weather-maps.json");
-  if (!res.ok) throw new Error(`Radar API HTTP ${res.status}`);
+  if (!res.ok) throw new Error("Radar fetch failed");
   const data = await res.json();
-  console.log("[Radar] API response", { host: data.host, pastFrames: data.radar?.past?.length });
-  return data;
-}
-
-// Build a Leaflet tile URL template for a given RainViewer frame.
-// Color 1 is "Original" — RainViewer's most universally tested scheme,
-// rainbow gradient with red for heavy precipitation.
-// Free RainViewer tiles reliably exist up to native zoom ~8 globally.
-export const RADAR_MAX_NATIVE_ZOOM = 8;
-
-export function radarTileUrl(host, framePath) {
-  const url = `${host}${framePath}/256/{z}/{x}/{y}/1/1_1.png`;
-  console.log("[Radar] Tile URL template", url);
-  return url;
+  const latest = data.radar?.past?.at(-1);
+  if (!latest) return null;
+  return {
+    url: `${data.host}${latest.path}/256/{z}/{x}/{y}/${RADAR_COLOR_SCHEME}/1_1.png`,
+    time: latest.time,
+  };
 }

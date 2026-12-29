@@ -162,7 +162,11 @@ export const EVENT_CENTERS = [
   { id: "target",       name: "Target Center",             city: "Minneapolis, MN",     type: "Arena",        lat: 44.9795, lon: -93.2761, scheduleUrl: "https://www.targetcenter.com/events" },
   { id: "targetfield",  name: "Target Field",              city: "Minneapolis, MN",     type: "Ballpark",     lat: 44.9818, lon: -93.2776, scheduleUrl: "https://www.mlb.com/twins/schedule" },
   { id: "usbankstad",   name: "U.S. Bank Stadium",         city: "Minneapolis, MN",     type: "Stadium",      lat: 44.9737, lon: -93.2581, scheduleUrl: "https://www.usbankstadium.com/events" },
-  { id: "xcel",         name: "Xcel Energy Center",        city: "Saint Paul, MN",      type: "Arena",        lat: 44.9447, lon: -93.1011, scheduleUrl: "https://www.xcelenergycenter.com/events" },
+  // Xcel Energy Center until September 2025. The id stays so saved favorites still match.
+  { id: "xcel",         name: "Grand Casino Arena",        city: "Saint Paul, MN",      type: "Arena",        lat: 44.9447, lon: -93.1011, scheduleUrl: "https://www.nhl.com/wild/schedule" },
+  { id: "allianzmn",    name: "Allianz Field",             city: "Saint Paul, MN",      type: "Stadium",      lat: 44.9529, lon: -93.1651, scheduleUrl: "https://www.mnufc.com/schedule/matches" },
+  { id: "chsfield",     name: "CHS Field",                 city: "Saint Paul, MN",      type: "Ballpark",     lat: 44.9509, lon: -93.0846, scheduleUrl: "https://www.milb.com/st-paul/schedule" },
+  { id: "huntingtonmn", name: "Huntington Bank Stadium",   city: "Minneapolis, MN",     type: "Stadium",      lat: 44.9765, lon: -93.2246, scheduleUrl: "https://gophersports.com/sports/football/schedule" },
   { id: "lca",          name: "Little Caesars Arena",      city: "Detroit, MI",         type: "Arena",        lat: 42.3411, lon: -83.0553, scheduleUrl: "https://www.olympiaentertainment.com/events" },
   { id: "comerica",     name: "Comerica Park",             city: "Detroit, MI",         type: "Ballpark",     lat: 42.3390, lon: -83.0485, scheduleUrl: "https://www.mlb.com/tigers/schedule" },
   { id: "fordfield",    name: "Ford Field",                city: "Detroit, MI",         type: "Stadium",      lat: 42.3400, lon: -83.0456, scheduleUrl: "https://www.fordfield.com/events" },

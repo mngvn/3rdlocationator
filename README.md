@@ -1,58 +1,49 @@
-# Barhunter
+# 3rdlocationator
 
-A web application to discover bars and happy hour deals in your area. Built with React, Vite, and TypeScript.
+Find somewhere to go in the Twin Cities that isn't home or work: the bars,
+cafes, restaurants, theatres and other venues around Minneapolis and St. Paul,
+on a map.
 
-## Features
+## What it does
 
-- **Map View**: Interactive map to visualize nearby venues.
-- **Location Search**: Search for locations to find bars around you.
-- **Filters**: Filter venues by various criteria.
-- **Venue Cards**: Detailed information about each bar, including happy hour times.
-- **Happy Hour Modal**: View specific happy hour details.
-- **Notes Modal**: Add personal notes for venues.
-- **Custom Venue Modal**: Add custom venues.
-- **Local Storage**: Persist your preferences and notes.
+- **Near me**, a neighborhood, or any address in the metro.
+- **Open now**, from OpenStreetMap opening hours. Venues without readable hours are left out rather than guessed at.
+- **Bar crawls**: collect up to 8 stops, put them in the shortest order, and get one walking route.
+- **Share links** for a venue, your favorites or a crawl.
+- **Happy hours** are imported from OpenStreetMap where they exist, and you can add your own.
+- **Favorites** with ratings and notes, and **custom venues** the map is missing.
+- **Weather, rain radar and upcoming events.**
 
-## Installation
+Everything you save stays in your own browser. There is no account and no
+server. A share link carries its data inside the link itself, and never
+includes your ratings or notes. A shared walk does show where it starts.
 
-1. Clone the repository:
-   ```
-   git clone https://github.com/mngvn/3rdlocationator.git
-   cd barhunter
-   ```
+To point the app at another city, edit `src/data/region.js`.
 
-2. Install dependencies:
-   ```
-   npm install
-   ```
+## Run it
 
-3. Start the development server:
-   ```
-   npm run dev
-   ```
+```
+npm install
+npm run dev       # http://localhost:5173/3rdlocationator/
+npm test
+npm run build
+npm run deploy    # publishes dist/ to GitHub Pages; build first
+```
 
-4. Open your browser and navigate to `http://localhost:5173`.
+## Where the data comes from
 
-## Usage
+All of these are free, need no key, and have fair-use limits. A busy public
+site would need its own hosting or a paid plan for several of them.
 
-- Enter your location in the search bar to find nearby bars.
-- Use the map to explore venues.
-- Click on venue cards to view details and happy hour information.
-- Apply filters to narrow down your search.
-- Add notes or custom venues as needed.
+| Service | Used for |
+| --- | --- |
+| [OpenStreetMap tiles](https://operations.osmfoundation.org/policies/tiles/) | Map background |
+| [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API) | Venues |
+| [Photon](https://github.com/komoot/photon) | Search suggestions |
+| [Nominatim](https://operations.osmfoundation.org/policies/nominatim/) | Looking up a submitted address. Its policy forbids autocomplete and allows one request per second at most. |
+| [FOSSGIS OSRM](https://routing.openstreetmap.de/about.html) | Walking routes |
+| [Open-Meteo](https://open-meteo.com/) | Weather |
+| [RainViewer](https://www.rainviewer.com/api.html) | Rain radar |
+| [Wikidata](https://query.wikidata.org/) | Events |
 
-## Technologies Used
-
-- React
-- Vite
-- TypeScript
-- Leaflet (for maps, assuming based on MapView component)
-- Overpass API (for data fetching)
-
-## Contributing
-
-Feel free to submit issues and pull requests.
-
-## License
-
-This project is open source. See LICENSE for more details.
+Built with React, Vite and Leaflet.
