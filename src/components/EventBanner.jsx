@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { safeWebUrl } from "../utils/safeUrl";
 
 function formatEventDate(dt) {
   if (!dt) return "";
@@ -39,6 +40,7 @@ export default function EventBanner({ events, loading, onClose }) {
   if (!events.length && !loading) return null;
 
   const e = events[idx];
+  const eventUrl = safeWebUrl(e?.url);
 
   return (
     <div
@@ -61,10 +63,10 @@ export default function EventBanner({ events, loading, onClose }) {
             <span className="event-banner-sep">•</span>
             <span className="event-banner-date">{formatEventDate(e.date)}</span>
           </span>
-          {e.url && (
+          {eventUrl && (
             <a
               className="event-banner-link"
-              href={e.url}
+              href={eventUrl}
               target="_blank"
               rel="noopener noreferrer"
             >

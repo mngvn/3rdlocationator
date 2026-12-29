@@ -13,7 +13,11 @@ export function useLocalStorage(key, initialValue) {
   const setStoredValue = (newValue) => {
     const valueToStore = typeof newValue === "function" ? newValue(value) : newValue;
     setValue(valueToStore);
-    localStorage.setItem(key, JSON.stringify(valueToStore));
+    try {
+      localStorage.setItem(key, JSON.stringify(valueToStore));
+    } catch {
+      // Storage full or blocked (private browsing): it still works until the page is closed.
+    }
   };
 
   return [value, setStoredValue];
