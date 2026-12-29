@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { safeWebUrl } from "../utils/safeUrl";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -15,6 +16,7 @@ function googleHHSearchUrl(venue) {
 
 export default function HappyHourModal({ venue, existing, onSave, onClose }) {
   const initialStatus = existing?.status || "known";
+  const website = safeWebUrl(venue.website);
   const initialEntries = existing?.entries?.length
     ? existing.entries
     : [{ days: [], start: "16:00", end: "18:00", note: "" }];
@@ -66,8 +68,8 @@ export default function HappyHourModal({ venue, existing, onSave, onClose }) {
           <a href={googleHHSearchUrl(venue)} target="_blank" rel="noopener noreferrer" className="hh-search-link">
             🔍 Search Google for happy hour info
           </a>
-          {venue.website && (
-            <a href={venue.website} target="_blank" rel="noopener noreferrer" className="hh-search-link">
+          {website && (
+            <a href={website} target="_blank" rel="noopener noreferrer" className="hh-search-link">
               🌐 Visit venue website
             </a>
           )}

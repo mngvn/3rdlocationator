@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { haversineDistance, walkingMinutes } from "../utils/distance";
+import { safeWebUrl } from "../utils/safeUrl";
 import { VenueIconReact } from "./VenueIcon";
 
 const TYPE_EMOJI = {
@@ -77,6 +78,7 @@ export default function VenueCard({
     ? haversineDistance(homeLocation.lat, homeLocation.lon, venue.lat, venue.lon)
     : null;
   const todayHH = getTodayHappyHour(happyHour);
+  const website = safeWebUrl(venue.website);
   const fromOsm = happyHour?.source === "osm";
   const distanceText = distance !== null
     ? `${distance < 0.1 ? "<0.1" : distance.toFixed(1)} mi · ${walkingMinutes(distance)}m walk`
@@ -148,10 +150,10 @@ export default function VenueCard({
           title="Reviews on Google Maps"
           onClick={(e) => e.stopPropagation()}
         >🔍 Reviews</a>
-        {venue.website && (
+        {website && (
           <a
             className="link-btn"
-            href={venue.website}
+            href={website}
             target="_blank"
             rel="noopener noreferrer"
             title="Venue website"
